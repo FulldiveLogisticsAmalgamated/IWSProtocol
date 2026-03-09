@@ -1,0 +1,87 @@
+syntax = "proto3";
+
+package ctf;
+option go_package = "example.com/proto";
+
+
+// Connection type advertised in Hello frames.
+// CONN_TYPE_PLAIN is used before the key exchange.
+// CONN_TYPE_ENCRYPTED is used after the client successfully authenticates.
+enum ConnType {
+  CONN_TYPE_PLAIN = 0;
+  CONN_TYPE_ENCRYPTED = 1;
+}
+
+// Top-level frame wrapper. Exactly one of these fields is set per message.
+message Frame {
+  oneof kind {
+    Hello    hello    = 1;
+    Upgrade  upgrade  = 2;
+    List     list     = 3;
+    Get      get      = 4;
+    Contents contents = 5;
+  }
+}
+
+// Hello is used both before and after encryption.
+// - Initial server Hello is sent in cleartext with CONN_TYPE_PLAIN.
+// - Client Hello with credentials is sent encrypted with CONN_TYPE_ENCRYPTED.
+//   The credentials are encoded as "username:password" in banner.
+message Hello {
+  string banner = 1;
+  ConnType conn_type = 2;
+}
+
+// Upgrade performs the ephemeral key exchange.
+//
+// Pseudocode for the key agreement and KDF:
+//
+//   // Ephemeral Curve25519 keypair
+//   client_private, client_public = X25519_generate()
+//   server_private, server_public = X25519_generate()
+//
+//   // Shared secret (same on both sides)
+//   shared_secret = X25519(private_key, peer_public)
+//
+//   // Symmetric key derivation (simple KDF for this protocol)
+//   aes_key = SHA256(shared_secret)
+//
+//   // AES-CTR encryption parameters
+//   // - aes_key: 32 bytes from SHA256(shared_secret)
+//   // - iv: 16 bytes from this message "0123456789abcdef"
+//
+//   // Encryption/decryption of a frame:
+//   //   stream = AES-CTR(aes_key, iv)
+//   //   ciphertext = stream XOR plaintext
+//
+
+message Upgrade {
+  // Ephemeral Curve25519 public key (X25519).
+  bytes dh_public = 1;
+}
+
+// List is requested by the client (empty message) and responded to by the
+// server with a set of items. Each item has an opaque ID and a human-readable
+// name. The IDs are random per server instance.
+message List {
+  repeated Item items = 1;
+}
+
+// Item describes a single retrievable object.
+message Item {
+  string id = 1;
+  string name = 2;
+}
+
+// Get requests the contents of a specific item by ID.
+message Get {
+  string id = 1;
+}
+
+// Contents returns the data for a requested item.
+// The id field echoes the requested item ID.
+// The data field contains the raw bytes of the item.
+message Contents {
+  string id = 1;
+  bytes data = 2;
+}
